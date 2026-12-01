@@ -1,0 +1,5 @@
+{
+  "capSats": 20000,
+  "satsPerByte": 1,
+  "minSendSats": 10000
+}

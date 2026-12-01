@@ -24,6 +24,7 @@
     "test-wallet:keys": "tsx tools/test-wallet/keys.ts",
     "test-wallet": "tsx tools/test-wallet/connect.ts",
     "test-wallet:send": "tsx tools/test-wallet/send.ts",
+    "test-wallet:sweep": "tsx tools/test-wallet/sweep.ts",
     "contracts:build": "cashc contracts/landing.cash -o contracts/landing.json",
     "verify-landing": "tsx scripts/verify-landing.ts",
     "finisher": "tsx scripts/finisher.ts",
