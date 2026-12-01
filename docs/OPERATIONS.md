@@ -96,3 +96,36 @@ configured RPC.
 | 2026-11-16 15:42 | `bitcoincash:qqyuz8zh06c8h39guuedjpfvnlvjeg394ucvfe6ltt` | MUSD | 0.00 MUSD | 0 | no judge flow spends Sampan funds |
 | 2026-11-16 15:42 | `0x1a877169bB03400fA69EC4813889E78994D194Cb` | ETH (Base) | 0 ETH | 0 | no judge flow spends Sampan funds |
 | 2026-11-16 15:42 | `0x1a877169bB03400fA69EC4813889E78994D194Cb` | USDC (Base) | 0.00 USDC | 0 | no judge flow spends Sampan funds |
+
+## Sweeping the test wallet
+
+`scripts/test-wallet-sweep.sh` sends every plain BCH coin of the test wallet to one address in one transaction, for when the
+test wallet is retired (decision record `docs/decisions/0098-test-wallet-sweep.md`). A closing tool runs it without a shell,
+from the repository root, with this argument list and working directory:
+
+```json
+{
+  "arahan": ["bash", "scripts/test-wallet-sweep.sh", "--key-file", "{kunci}", "--to", "{ke}", "--from", "{alamat}"],
+  "cwd": "~/sampan"
+}
+```
+
+| Placeholder | Filled with |
+| --- | --- |
+| `{kunci}` | the path of the env file that holds `SAMPAN_TEST_BCH_PHRASE` (the path, never its contents) |
+| `{ke}` | the receiving cashaddr: a P2PKH `bitcoincash:` address that is not an address of the test wallet itself |
+| `{alamat}` | the first receive address of the test wallet (m/44'/145'/0'/0/0), `bitcoincash:qqyuz8zh06c8h39guuedjpfvnlvjeg394ucvfe6ltt` |
+
+- The tool derives the first receive address from the phrase and refuses (exit 1, nothing sent) when it is not `{alamat}`, so a
+  key file of another wallet cannot be swept by mistake.
+- Add `--cuba` (alias `--dry-run`) at the end for a preview: it lists every plain coin, the total, the fee, the amount to `{ke}`
+  and the token coins, then exits 0 without signing anything. Outpoints are cut to their first 16 hex characters, so a preview
+  never prints a full 64 character transaction id.
+- Coins that carry a CashToken are listed and left in place; they are not inputs of the sweep.
+- In a real sweep stdout is exactly one line, the 64 hex character transaction id; everything else (including the Node
+  version line from nvm) goes to stderr. Exit code 0 means the transaction was broadcast.
+- The fee is size times `satsPerByte` and must stay within `capSats`; the swept amount must reach `minSendSats`
+  (`config/test-wallet-sweep.json`). The phrase, private keys and the key file contents are never printed.
+- It works from a scheduler with a bare PATH: the wrapper switches to Node 22 from nvm when the `node` on PATH is older.
+- A real sweep writes one `sweep to owner` line with `usd: 0` to `state/test-ledger.jsonl`; the daily test budget does not
+  apply, because the money returns to its owner instead of being spent.
