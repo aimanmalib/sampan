@@ -54,8 +54,8 @@ On the build host (Node 22), 2026-12-04, at commit 6602f9c; the mutation check g
   are 65 tests in 4 files.
 - `bash scripts/check-wallet-guards.sh`: `guard mutants: 20 red of 20` (17 `guard:` lines: live, dry, env-dry and 14
   `guard:call`; plus 3 forced entries), 7 min 8 s wall clock.
-- The Depot gate (`scripts/gerbang-ujian.sh`, which also runs the mutation check) was not available for this measurement;
-  the numbers above are from the build host.
+- The Depot gate (`scripts/gerbang-ujian.sh`) at commit a24cf2d, 2026-12-04: 1109 unit tests in 129 files passed,
+  `guard mutants: 20 red of 20`, the browser suites passed, `gate ok`, 533 s for the whole run.
 
 ## Undo
 
