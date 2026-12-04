@@ -44,9 +44,8 @@ const en = JSON.parse(readFileSync('lang/en.json', 'utf8')) as Record<string, st
 
 type Receive = (i: number) => ReturnType<typeof deriveAddress>;
 
-/** Public addresses only: the phrase stays in this process and in the test wallet's. Read by main, after the guard. */
-function walletReceive(): Receive {
-  const env = readWalletEnv('land');
+/** Public addresses only: the phrase stays in this process and in the test wallet's. main reads env after the guard. */
+function walletReceive(env: Map<string, string>): Receive {
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const keys = hdKeysFromPhrase(phrase);
@@ -153,7 +152,7 @@ async function plainRun(browser: Browser, chain: ElectrumChain, ownerIndex: numb
 
 async function main(): Promise<void> {
   guardWalletRead('land', { live: true }); // guard:call
-  receive = walletReceive();
+  receive = walletReceive(readWalletEnv('land'));
   const server = startServer({ port: PORT, dataDir: 'state/measure-land', patch: serverPatch() });
   const chain = new ElectrumChain(config.electrum.servers);
   const browser = await chromium.launch();

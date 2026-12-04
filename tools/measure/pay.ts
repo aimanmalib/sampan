@@ -67,9 +67,8 @@ interface TestWallet {
   feeWallet: Derived;
 }
 
-/** Public addresses only: the phrase stays in this process and in the test wallet's. Read by main, after the guard. */
-function testWallet(): TestWallet {
-  const env = readWalletEnv('pay');
+/** Public addresses only: the phrase stays in this process and in the test wallet's. main reads env after the guard. */
+function testWallet(env: Map<string, string>): TestWallet {
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const keys = hdKeysFromPhrase(phrase);
@@ -231,7 +230,7 @@ function startLocal(): { stop: () => void } {
 
 async function main(): Promise<void> {
   guardWalletRead('pay', { live: true }); // guard:call
-  wallet = testWallet();
+  wallet = testWallet(readWalletEnv('pay'));
   const chain = new ElectrumChain(config.electrum.servers);
   if (SPREAD) await ensureFeeCoin(chain);
   const local = LIVE ? undefined : startLocal();
