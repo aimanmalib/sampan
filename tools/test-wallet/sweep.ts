@@ -4,6 +4,8 @@
 // --to        where the coins go: a P2PKH cash address that is not one of the wallet's own
 // --from      the first receive address (m/44'/145'/0'/0/0) the caller expects; the sweep is refused if the phrase differs
 // --cuba      preview (alias --dry-run): print the coins, total and fee; nothing is signed or sent
+// A real sweep needs SAMPAN_HANTAR_HIDUP=1 in the environment (exit 3 otherwise, nothing read or sent); with
+// SAMPAN_HANTAR_KERING set (tests) the tool stops before reading the key file (exit 4). See ADR 0099.
 // Walks the receive, change and defi paths until `wallet.gapLimit` unused addresses in a row, like tools/measure/funds.ts.
 // Token coins are listed and left in place. In a real sweep stdout is exactly one line, the transaction id; everything
 // else goes to stderr. The phrase, keys and key file content are never printed. Fee limits: config/test-wallet-sweep.json.
@@ -17,6 +19,7 @@ import { deriveAddress, WALLET_PATHS } from '../../core/wallet.js';
 import { outputToWire, txFromHex, txToHex } from '../../core/wire.js';
 import type { ChainUtxo } from '../../server/chain/types.js';
 import { walkPath } from '../measure/funds-scan.js';
+import { DryRunStop, exitCodeFor, guardWalletRead, LiveBroadcastRefused } from './guard.js';
 import { SECRET_KEYS, parseEnv } from './keys.js';
 import type { LedgerLine } from './ledger.js';
 import { checkSource, destinationLock, parseSweepSettings, planSweep, reportLines, type SweepCoin } from './sweep-plan.js';
@@ -36,6 +39,8 @@ export interface SweepDeps {
   out: (line: string) => void;
   err: (line: string) => void;
   ledger: (line: LedgerLine) => void;
+  /** Environment of the wallet guard: the command line passes process.env, tests pass their own object. */
+  env: NodeJS.ProcessEnv;
 }
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -90,7 +95,7 @@ async function scan(chain: SweepChain, keys: HdKeys, gap: number): Promise<{ coi
   return { coins, ownLocks, looked };
 }
 
-/** Returns the exit code: 0 done, 1 refused or failed, 2 bad arguments. */
+/** Returns the exit code: 0 done, 1 refused or failed, 2 bad arguments, 3 a real sweep without SAMPAN_HANTAR_HIDUP=1, 4 a dry run stop. */
 export async function run(argv: string[], deps: SweepDeps): Promise<number> {
   let scrub = (line: string): string => line;
   const err = (line: string): void => deps.err(scrub(line));
@@ -103,6 +108,7 @@ export async function run(argv: string[], deps: SweepDeps): Promise<number> {
       err(e instanceof Error ? e.message : String(e));
       return 2;
     }
+    guardWalletRead('sweep', { live: !args.preview }, deps.env); // guard:call
     let keyText: string;
     try {
       keyText = deps.readText(args.keyFile);
@@ -142,6 +148,10 @@ export async function run(argv: string[], deps: SweepDeps): Promise<number> {
     }
     return 0;
   } catch (e) {
+    if (e instanceof LiveBroadcastRefused || e instanceof DryRunStop) {
+      err(`${e.name}: ${e.message}`);
+      return exitCodeFor(e);
+    }
     err(e instanceof Error ? e.message : String(e));
     return 1;
   } finally {
@@ -158,6 +168,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
     ledger: (line) => record(path.join(ROOT, 'state/test-ledger.jsonl'), line),
+    env: process.env,
   });
   process.exitCode = code;
   setTimeout(() => process.exit(code), 100).unref();

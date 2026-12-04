@@ -91,6 +91,7 @@ done
 entries=(
   "tools/test-wallet/gas-fund.ts|if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {"
   "tools/test-wallet/keys.ts|if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {"
+  "tools/test-wallet/sweep.ts|if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {"
 )
 for entry in "${entries[@]}"; do
   file=${entry%%|*}; cond=${entry#*|}

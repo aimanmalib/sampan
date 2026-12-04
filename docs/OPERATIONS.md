@@ -116,6 +116,10 @@ from the repository root, with this argument list and working directory:
 | `{ke}` | the receiving cashaddr: a P2PKH `bitcoincash:` address that is not an address of the test wallet itself |
 | `{alamat}` | the first receive address of the test wallet (m/44'/145'/0'/0/0), `bitcoincash:qqyuz8zh06c8h39guuedjpfvnlvjeg394ucvfe6ltt` |
 
+- A real sweep needs `SAMPAN_HANTAR_HIDUP=1` in the environment of the process (ADR 0099). The closing tool passes it in the
+  environment of the subprocess, never in a shell profile. Without it the tool exits 3 (`LiveBroadcastRefused`) before it reads
+  the key file: nothing is read, signed or sent. A `--cuba` preview does not need it. When `SAMPAN_HANTAR_KERING` is set (every
+  test run) the tool exits 4 (`DryRunStop`) before reading the key file, with or without `--cuba`.
 - The tool derives the first receive address from the phrase and refuses (exit 1, nothing sent) when it is not `{alamat}`, so a
   key file of another wallet cannot be swept by mistake.
 - Add `--cuba` (alias `--dry-run`) at the end for a preview: it lists every plain coin, the total, the fee, the amount to `{ke}`

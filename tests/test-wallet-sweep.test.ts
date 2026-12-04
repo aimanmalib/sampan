@@ -42,7 +42,7 @@ function fakeChain(book: Book, fail?: string) {
       return [addr(name as WalletPath, Number(index)).lockingHex, v];
     }),
   );
-  const calls = { listUnspent: 0, historyCount: 0, broadcast: [] as string[], closed: 0, servers: [] as string[] };
+  const calls = { chains: 0, listUnspent: 0, historyCount: 0, broadcast: [] as string[], closed: 0, servers: [] as string[] };
   const chain: SweepChain = {
     listUnspent: async (lock) => {
       calls.listUnspent++;
@@ -65,8 +65,13 @@ function fakeChain(book: Book, fail?: string) {
   return { chain, calls };
 }
 
-async function sweep(argv: string[], o: { book?: Book; keyText?: string; settings?: object; fail?: string } = {}) {
+const isPreview = (argv: string[]) => argv.includes('--cuba') || argv.includes('--dry-run');
+
+// The guard environment is an injected object, never process.env: a real sweep on the fake chain is given
+// SAMPAN_HANTAR_HIDUP=1, a preview nothing (ADR 0099).
+async function sweep(argv: string[], o: { book?: Book; keyText?: string; settings?: object; fail?: string; env?: NodeJS.ProcessEnv } = {}) {
   const { chain, calls } = fakeChain(o.book ?? {}, o.fail);
+  let reads = 0;
   const out: string[] = [];
   const err: string[] = [];
   const ledger: LedgerLine[] = [];
@@ -77,10 +82,12 @@ async function sweep(argv: string[], o: { book?: Book; keyText?: string; setting
   };
   const code = await run(argv, {
     chain: (servers) => {
+      calls.chains++;
       calls.servers = servers;
       return chain;
     },
     readText: (file) => {
+      reads++;
       const hit = Object.entries(files).find(([k]) => file === k || file.endsWith(`/${k}`));
       if (!hit) throw new Error(`ENOENT: ${file}`);
       return hit[1];
@@ -88,8 +95,9 @@ async function sweep(argv: string[], o: { book?: Book; keyText?: string; setting
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     ledger: (l) => ledger.push(l),
+    env: o.env ?? (isPreview(argv) ? {} : { SAMPAN_HANTAR_HIDUP: '1' }),
   });
-  return { code, out, err, ledger, calls, all: [...out, ...err].join('\n') };
+  return { code, out, err, ledger, calls, reads, all: [...out, ...err].join('\n') };
 }
 
 const ARGS = ['--key-file', KEY_FILE, '--to', TO.address, '--from', FROM];
@@ -240,5 +248,52 @@ describe('planSweep', () => {
     // version 4 + input count 1 + 3 × (36 outpoint + 1 length + 100 unlock + 4 sequence) + output count 1 + (8 + 1 + 25) + locktime 4
     expect(plan.feeSats).toBe(2n * BigInt(4 + 1 + 3 * 141 + 1 + 34 + 4));
     expect(plan.sendSats).toBe(150_000n - plan.feeSats);
+  });
+});
+
+// The wallet guard in run() (ADR 0099): named "wallet guard sweep" so the mutation check can select it.
+describe('wallet guard sweep', () => {
+  const untouched = (r: Awaited<ReturnType<typeof sweep>>) => {
+    expect(r.reads).toBe(0);
+    expect(r.calls.chains).toBe(0);
+    expect(r.calls.broadcast).toHaveLength(0);
+    expect(r.ledger).toHaveLength(0);
+    expect(r.out).toEqual([]);
+  };
+
+  it('refuses a real sweep without SAMPAN_HANTAR_HIDUP=1 before reading the key file (exit 3)', async () => {
+    // The live check comes first, so the dry run switch alone does not turn a real sweep into a dry stop.
+    for (const env of [{}, { SAMPAN_HANTAR_HIDUP: 'true' }, { SAMPAN_HANTAR_HIDUP: '0' }, { SAMPAN_HANTAR_KERING: '1' }]) {
+      const r = await sweep(ARGS, { book: BOOK, env });
+      expect(r.code).toBe(3);
+      expect(r.err.join('\n')).toMatch(/^LiveBroadcastRefused: sweep .*SAMPAN_HANTAR_HIDUP=1/);
+      untouched(r);
+    }
+  });
+
+  it('stops before reading the key file when SAMPAN_HANTAR_KERING is set, live or preview (exit 4)', async () => {
+    const cases: [NodeJS.ProcessEnv, string[]][] = [
+      [{ SAMPAN_HANTAR_KERING: '1' }, [...ARGS, '--cuba']],
+      [{ SAMPAN_HANTAR_KERING: '1' }, [...ARGS, '--dry-run']],
+      [{ SAMPAN_HANTAR_KERING: '1', SAMPAN_HANTAR_HIDUP: '1' }, [...ARGS, '--cuba']],
+      [{ SAMPAN_HANTAR_KERING: '1', SAMPAN_HANTAR_HIDUP: '1' }, ARGS],
+    ];
+    for (const [env, argv] of cases) {
+      const r = await sweep(argv, { book: BOOK, env });
+      expect(r.code, JSON.stringify({ env, argv })).toBe(4);
+      expect(r.err.join('\n')).toMatch(/^DryRunStop: sweep: SAMPAN_HANTAR_KERING is set, stopped before reading wallet keys/);
+      untouched(r);
+    }
+  });
+
+  it('a preview needs no SAMPAN_HANTAR_HIDUP and still prints the plan', async () => {
+    const r = await sweep([...ARGS, '--cuba'], { book: BOOK, env: {} });
+    expect(r.code).toBe(0);
+    expect(r.out.join('\n')).toMatch(/nothing was signed or sent/);
+    expect(r.calls.broadcast).toHaveLength(0);
+  });
+
+  it('bad arguments stay exit 2 whatever the guard environment', async () => {
+    for (const env of [{}, { SAMPAN_HANTAR_KERING: '1' }]) expect((await sweep(['--to', TO.address], { env })).code).toBe(2);
   });
 });

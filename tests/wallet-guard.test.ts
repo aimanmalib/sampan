@@ -173,6 +173,17 @@ describe('wallet guard keys', () => {
   });
 });
 
+describe('wallet guard sweep', () => {
+  // Same arguments as the closing tool passes to scripts/test-wallet-sweep.sh; the key file is the temporary fake one.
+  const args = ['--key-file', envFile, '--to', 'bitcoincash:qq', '--from', 'bitcoincash:qqyuz8zh06c8h39guuedjpfvnlvjeg394ucvfe6ltt'];
+  it('refuses a real sweep without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/test-wallet/sweep.ts', args), 'sweep');
+  });
+  it('stops a --cuba preview before reading the key file', { timeout: SPAWN_MS }, () => {
+    expectDryStop(runTool('tools/test-wallet/sweep.ts', [...args, '--cuba']), 'sweep');
+  });
+});
+
 describe('wallet guard entry', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -180,7 +191,7 @@ describe('wallet guard entry', () => {
   });
 
   // Importing a tool (as the unit tests do) must never run its command line entry.
-  for (const file of ['../tools/test-wallet/gas-fund.js', '../tools/test-wallet/keys.js']) {
+  for (const file of ['../tools/test-wallet/gas-fund.js', '../tools/test-wallet/keys.js', '../tools/test-wallet/sweep.js']) {
     it(`importing ${file.slice(3)} does not run it`, async () => {
       const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
       const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
