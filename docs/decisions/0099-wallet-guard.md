@@ -12,6 +12,9 @@ The mainnet test wallet's phrase and EVM key live in `.env`. Before this decisio
 a test importing `send.ts` or a forced command line entry in `gas-fund.ts`, was enough for a test run to read the real
 phrase and broadcast on mainnet, and one edit in `keys.ts` could write to the real `.env`.
 
+The sweep flow itself, with its `--cuba` dry run and its exit codes 0/1/2, is decided in
+[0098](0098-test-wallet-sweep.md). This decision does not change that flow; it puts the same two locks in front of it.
+
 ## Decision
 
 1. `tools/test-wallet/guard.ts` (no dependencies besides `node:` and `parseEnv`) exports `LiveBroadcastRefused`,
@@ -27,8 +30,9 @@ phrase and broadcast on mainnet, and one edit in `keys.ts` could write to the re
    config. `route-facts.ts` still treats a missing env file as "no 1Click key", but rethrows `DryRunStop`. `record.ts`
    works out its scenes from the arguments first: only `swap`, `land` and `in` pay, so only they need HIDUP.
 5. Exit codes: 3 = `LiveBroadcastRefused` (nothing read or sent), 4 = `DryRunStop`, 1 = any other failure with the same
-   message as before. `sweep.ts` `run()` returns 3/4 and keeps 0/1/2. Existing dry modes (`--quote-only`, sweep `--cuba`)
-   behave as before and do not need HIDUP. The import-time entry conditions of `gas-fund`, `keys` and `sweep` are unchanged.
+   message as before. `sweep.ts` `run()` keeps 0/1/2 from [0098](0098-test-wallet-sweep.md) and adds 3/4. Existing dry
+   modes (`--quote-only`, sweep `--cuba`) behave as before and do not need HIDUP. The import-time entry conditions of `gas-fund`, `keys`
+   and `sweep` are unchanged.
 6. `sweep.ts` takes the guard environment as `deps.env`, so its fake-chain tests inject `{ SAMPAN_HANTAR_HIDUP: '1' }` or
    `{}` instead of depending on `process.env`.
 7. `vitest.config.ts` sets `SAMPAN_HANTAR_KERING=1` and never HIDUP. Spawned tools get KERING in their own env, a temporary
