@@ -47,7 +47,7 @@ measuring tools" and "Sweeping the test wallet"); the closing tool of the sweep 
 
 ## Measured
 
-On the build host (Node 22), 2026-12-04, at commit 6602f9c:
+On the build host (Node 22), 2026-12-04, at commit 6602f9c; the mutation check gave the same 20 red of 20 again at 7c5889c:
 
 - `tests/wallet-guard.test.ts`: 46 tests, 92 s (each spawned tool loads `tsx` once). Together with
   `tests/test-wallet-sweep.test.ts`, `test-wallet-gas-fund.test.ts` and `test-wallet-keys.test.ts`, the guard tests
