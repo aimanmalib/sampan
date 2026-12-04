@@ -4,7 +4,6 @@
 // THORChain and both chains are mainnet. The EVM side is the EVM test key behind an EIP-6963 stand-in: the page asks,
 // this process signs (the key never enters the page). The crossing is traced in parallel and becomes one Runs row.
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import type { Hex } from 'viem';
 import { parseAddress } from '../../core/address.js';
 import { makeApi } from '../../core/client/api.js';
@@ -13,7 +12,8 @@ import { livePatch } from '../../core/route-assets.js';
 import { parseUnits } from '../../core/wallet.js';
 import type { ElectrumChain } from '../../server/chain/electrum.js';
 import type { SampanConfig } from '../../core/config.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { record, spentOn } from '../test-wallet/ledger.js';
 import { crossingAsset, traceCrossing } from '../measure/cross.js';
 import { jsonRpcOver, keyProvider } from '../measure/evm-key-provider.js';
@@ -58,12 +58,13 @@ export interface InDeps {
 }
 
 export async function bringIn(t: Take, d: InDeps): Promise<SceneValue> {
+  guardWalletRead('scene-in', { live: true }); // guard:call
   const entry = d.config.thorchain.assets.find((a) => a.asset === d.asset);
   if (!entry) throw new Error(`${d.asset} is not in config thorchain.assets`);
   const { chain: evmKey, rpc } = crossingAsset(d.config, d.asset);
   const evm = d.config.evm.chains.find((c) => c.key === evmKey)!;
   const amount = parseUnits(d.amount, 8)!;
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('scene-in');
   const key = env.get(SECRET_KEYS.evm);
   if (!key) throw new Error('the env file needs the EVM test key');
   const provider = keyProvider({ key: key as Hex, chain: evm, rpc: jsonRpcOver(evm.rpc) });

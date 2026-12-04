@@ -4,8 +4,6 @@
 // until `wallet.gapLimit` unused addresses in a row. Each EVM chain in config: its gas coin and each configured token of
 // the EVM test key, over the chain's first configured RPC. Prints the rows of the "Test wallet funds" table in docs/OPERATIONS.md. Needs the env file for the
 // phrase and key (only public keys and the address are derived; neither secret is printed).
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import type { Hex } from 'viem';
 import { hdKeysFromPhrase } from '../../core/client/session.js';
 import { readCall, readResult } from '../../core/evm/calldata.js';
@@ -13,7 +11,8 @@ import { evmAddress } from '../../core/keys.js';
 import { deriveAddress, WALLET_PATHS } from '../../core/wallet.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { fundsLine, fundsRows, fundsTableHeader, sumCoins, walkPath, type FundsCoin } from './funds-scan.js';
 
 /** What the judge flows need from the test wallets; the reasons are in docs/OPERATIONS.md "Test wallet funds". */
@@ -30,7 +29,8 @@ async function rpc(url: string, method: string, params: unknown[]): Promise<Hex 
 }
 
 async function main(): Promise<void> {
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  guardWalletRead('funds', { live: false }); // guard:call
+  const env = readWalletEnv('funds');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   const evmKey = env.get(SECRET_KEYS.evm);
   if (!phrase || !evmKey) throw new Error(`${SECRET_KEYS.bchMainnet} and ${SECRET_KEYS.evm} must be in the env file`);
@@ -77,10 +77,4 @@ async function main(): Promise<void> {
   console.log([...fundsTableHeader, ...rows.map(fundsLine)].join('\n'));
 }
 
-void main().then(
-  () => process.exit(0),
-  (e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  },
-);
+void main().then(() => process.exit(0), toolFailed);

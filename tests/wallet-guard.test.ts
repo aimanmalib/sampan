@@ -1,7 +1,7 @@
 // The wallet guard (ADR 0099). One describe per tool, named "wallet guard <tool>", so the mutation check
 // (scripts/check-wallet-guards.sh) can run only the tests of the line it removed.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -181,6 +181,91 @@ describe('wallet guard sweep', () => {
   });
   it('stops a --cuba preview before reading the key file', { timeout: SPAWN_MS }, () => {
     expectDryStop(runTool('tools/test-wallet/sweep.ts', [...args, '--cuba']), 'sweep');
+  });
+});
+
+describe('wallet guard pay', () => {
+  it('refuses to pay an invoice without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/measure/pay.ts', ['--runs', '1']), 'pay');
+  });
+});
+
+describe('wallet guard land', () => {
+  it('refuses to pay a landing without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/measure/land.ts', ['--wallet', '0', '--plain', '1']), 'land');
+  });
+});
+
+describe('wallet guard in-run', () => {
+  const args = ['--asset', 'ETH.USDC', '--amount', '2', '--receive', 'PUSD'];
+  it('refuses a crossing in without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/measure/in-run.ts', args), 'in-run');
+  });
+  it('stops a --quote-only run before reading keys', { timeout: SPAWN_MS }, () => {
+    expectDryStop(runTool('tools/measure/in-run.ts', [...args, '--quote-only']), 'in-run');
+  });
+});
+
+describe('wallet guard out-run', () => {
+  const args = ['--asset', 'ETH.USDC', '--source', 'PUSD', '--amount', '1.80', '--to', `0x${'ab'.repeat(20)}`];
+  it('refuses a crossing out without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/measure/out-run.ts', args), 'out-run');
+  });
+  it('stops a --quote-only run before reading keys', { timeout: SPAWN_MS }, () => {
+    expectDryStop(runTool('tools/measure/out-run.ts', [...args, '--quote-only']), 'out-run');
+  });
+});
+
+describe('wallet guard give-back', () => {
+  it('refuses to open a landing without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/measure/give-back.ts', ['--open', '--bch', '0.003', '--usd', '1.5']), 'give-back');
+  });
+});
+
+describe('wallet guard funds', () => {
+  it('stops before reading keys', { timeout: SPAWN_MS }, () => {
+    expectDryStop(runTool('tools/measure/funds.ts', []), 'funds');
+  });
+});
+
+describe('wallet guard route-facts', () => {
+  it('stops before reading the env file for the 1Click key', { timeout: SPAWN_MS }, () => {
+    expectDryStop(runTool('tools/measure/route-facts.ts', []), 'route-facts');
+  });
+});
+
+describe('wallet guard record', () => {
+  it('refuses a paid scene without SAMPAN_HANTAR_HIDUP=1', { timeout: SPAWN_MS }, () => {
+    expectRefused(runTool('tools/video/record.ts', ['--scene', 'swap']), 'record');
+  });
+  it('stops a scene that pays nothing before reading keys', { timeout: SPAWN_MS }, () => {
+    expectDryStop(runTool('tools/video/record.ts', ['--scene', 'front']), 'record');
+  });
+});
+
+describe('wallet guard scene-in', () => {
+  it('refuses to bring funds in without SAMPAN_HANTAR_HIDUP=1, before touching its inputs', async () => {
+    expect(process.env.SAMPAN_HANTAR_HIDUP).toBeUndefined();
+    const { bringIn } = await import('../tools/video/scene-in.js');
+    const err = await bringIn({} as Parameters<typeof bringIn>[0], {} as Parameters<typeof bringIn>[1]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LiveBroadcastRefused);
+    expect((err as Error).message).toContain('scene-in');
+  });
+});
+
+describe('wallet guard sources', () => {
+  // Every reader of the env file goes through guard.ts, and every tool that reads it calls the guard first.
+  const tools = path.join(ROOT, 'tools');
+  const files = (readdirSync(tools, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => path.join('tools', f));
+  const code = (f: string) => readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l));
+  it('names the env file only in guard.ts', () => {
+    const named = files.filter((f) => code(f).some((l) => l.includes('SAMPAN_ENV_FILE') || l.includes('parseEnv(readFileSync(path.resolve(')));
+    expect(named).toEqual([path.join('tools', 'test-wallet', 'guard.ts')]);
+  });
+  it('calls guardWalletRead in every tool that reads the env file', () => {
+    const readers = files.filter((f) => !f.endsWith('guard.ts') && code(f).some((l) => /\b(readWalletEnv|walletEnvPath)\(/.test(l)));
+    expect(readers.length).toBeGreaterThanOrEqual(13);
+    for (const f of readers) expect(code(f).some((l) => l.includes('guardWalletRead(') && l.endsWith('// guard:call')), f).toBe(true);
   });
 });
 

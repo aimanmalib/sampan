@@ -7,7 +7,6 @@
 // 1Click, with the env file's ONECLICK_JWT when there is one, and the crossing is traced through its status endpoint.
 //   npx tsx tools/measure/out-run.ts --asset ETH.USDC-0X… --source PUSD|MUSD|BCH --amount 1.80 --to 0x… [--route near-intents] [--port 4186] [--quote-only] [--write]
 import { readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { hashTransaction, hexToBin } from '@bitauth/libauth';
 import { makeApi } from '../../core/client/api.js';
 import { quoteOut, runOut, StoppedAfterStep1 } from '../../core/client/out.js';
@@ -18,18 +17,20 @@ import { livePatch } from '../../core/route-assets.js';
 import { parseUnits } from '../../core/wallet.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { record, spentOn } from '../test-wallet/ledger.js';
 import { costShown, writeCostShown } from './cost-shown.js';
 import { crossingAsset, traceCrossing } from './cross.js';
 import { oneClickLivePatch, outIntent, outLabel, overBudget } from './out-plan.js';
 import { appendRuns } from './runs.js';
-import { arg, crossingStatus, need, runCli, traceDeps } from './run-cli.js';
+import { arg, crossingStatus, need, traceDeps } from './run-cli.js';
 import { startServer, waitHealthy } from './server.js';
 
 const LEDGER = 'state/test-ledger.jsonl';
 
 async function main(): Promise<void> {
+  guardWalletRead('out-run', { live: !process.argv.includes('--quote-only') }); // guard:call
   const config = loadConfig('config/sampan.json');
   const pub = publicConfig(config);
   const assetName = need('--asset');
@@ -46,7 +47,7 @@ async function main(): Promise<void> {
   const destination = need('--to');
   if (!/^0x[0-9a-fA-F]{40}$/.test(destination)) throw new Error('--to must be a 0x address');
 
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('out-run');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const keys = hdKeysFromPhrase(phrase);
@@ -139,4 +140,4 @@ async function main(): Promise<void> {
   }
 }
 
-runCli(main);
+main().then(() => process.exit(0), toolFailed);

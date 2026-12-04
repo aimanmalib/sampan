@@ -12,13 +12,13 @@
 // conversion output with the tokens is found at the owner's address on chain.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { hdKeysFromPhrase } from '../../core/client/session.js';
 import { deriveAddress, formatUnits, parseUnits } from '../../core/wallet.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { openAddress, shownLanding, tokensAtOwner, waitFinished, type Shown } from './land-page.js';
 import { appendRuns, type Run } from './runs.js';
 import { checkRun, electrumLookup, SEEN_DEFAULTS } from './seen.js';
@@ -42,17 +42,22 @@ const token = config.tokens[config.defaultToken]!;
 const category = token.category.toLowerCase();
 const en = JSON.parse(readFileSync('lang/en.json', 'utf8')) as Record<string, string>;
 
-// Public addresses only: the phrase stays in this process and in the test wallet's.
-const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
-const phrase = env.get(SECRET_KEYS.bchMainnet);
-if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
-const keys = hdKeysFromPhrase(phrase);
-const receive = (i: number) => deriveAddress(keys.publicKey('receive', i), 'receive', i, 'bitcoincash');
+type Receive = (i: number) => ReturnType<typeof deriveAddress>;
 
-const SERVER_PATCH = {
+/** Public addresses only: the phrase stays in this process and in the test wallet's. Read by main, after the guard. */
+function walletReceive(): Receive {
+  const env = readWalletEnv('land');
+  const phrase = env.get(SECRET_KEYS.bchMainnet);
+  if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
+  const keys = hdKeysFromPhrase(phrase);
+  return (i) => deriveAddress(keys.publicKey('receive', i), 'receive', i, 'bitcoincash');
+}
+let receive: Receive;
+
+const serverPatch = () => ({
   features: { landing: true },
   ops: { testAddresses: Array.from({ length: 8 }, (_, i) => receive(i).address) },
-};
+});
 
 // Plain runs pay to receive/5, receive/6, ...: inside the scan gap, away from the wallet's next receive address.
 const PLAIN_OWNER_FIRST = 5;
@@ -147,7 +152,9 @@ async function plainRun(browser: Browser, chain: ElectrumChain, ownerIndex: numb
 }
 
 async function main(): Promise<void> {
-  const server = startServer({ port: PORT, dataDir: 'state/measure-land', patch: SERVER_PATCH });
+  guardWalletRead('land', { live: true }); // guard:call
+  receive = walletReceive();
+  const server = startServer({ port: PORT, dataDir: 'state/measure-land', patch: serverPatch() });
   const chain = new ElectrumChain(config.electrum.servers);
   const browser = await chromium.launch();
   const seen = electrumLookup();
@@ -170,10 +177,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main().then(
-  () => process.exit(0),
-  (e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  },
-);
+void main().then(() => process.exit(0), toolFailed);

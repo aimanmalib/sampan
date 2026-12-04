@@ -28,7 +28,8 @@ import { deriveAddress, formatUnits } from '../../core/wallet.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
 import { checkWebhook } from '../../server/pay/sign.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { appendPayNote, payNote, payRun, type HookReceipt, type PayFacts, type PayInvoiceView } from './pay-run.js';
 import { appendRuns } from './runs.js';
 import { startServer, waitHealthy } from './server.js';
@@ -58,15 +59,27 @@ const category = token.category.toLowerCase();
 const usd = config.pay.demo.priceUsd;
 const merchant = config.pay.demo.merchantAddress;
 
-// Public addresses only: the phrase stays in this process and in the test wallet's.
-const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
-const phrase = env.get(SECRET_KEYS.bchMainnet);
-if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
-const keys = hdKeysFromPhrase(phrase);
-const receive = Array.from({ length: 25 }, (_, i) => deriveAddress(keys.publicKey('receive', i), 'receive', i, 'bitcoincash'));
-const merchantKey = receive.find((a) => a.tokenAddress === merchant);
-const feeWallet = deriveAddress(keys.publicKey('receive', FEE_INDEX), 'receive', FEE_INDEX, 'bitcoincash');
-if (!merchantKey) throw new Error('pay.demo.merchantAddress is not a receive address of the test wallet');
+type Derived = ReturnType<typeof deriveAddress>;
+interface TestWallet {
+  keys: ReturnType<typeof hdKeysFromPhrase>;
+  receive: Derived[];
+  merchantKey: Derived;
+  feeWallet: Derived;
+}
+
+/** Public addresses only: the phrase stays in this process and in the test wallet's. Read by main, after the guard. */
+function testWallet(): TestWallet {
+  const env = readWalletEnv('pay');
+  const phrase = env.get(SECRET_KEYS.bchMainnet);
+  if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
+  const keys = hdKeysFromPhrase(phrase);
+  const receive = Array.from({ length: 25 }, (_, i) => deriveAddress(keys.publicKey('receive', i), 'receive', i, 'bitcoincash'));
+  const merchantKey = receive.find((a) => a.tokenAddress === merchant);
+  const feeWallet = deriveAddress(keys.publicKey('receive', FEE_INDEX), 'receive', FEE_INDEX, 'bitcoincash');
+  if (!merchantKey) throw new Error('pay.demo.merchantAddress is not a receive address of the test wallet');
+  return { keys, receive, merchantKey, feeWallet };
+}
+let wallet: TestWallet;
 
 const secret = `whsec_${randomBytes(32).toString('base64')}`;
 const hooks: HookReceipt[] = [];
@@ -141,7 +154,7 @@ async function onChain(chain: ElectrumChain, txid: string | undefined): Promise<
 async function tokensAtMerchant(chain: ElectrumChain, txid: string | undefined): Promise<bigint | undefined> {
   if (!txid) return undefined;
   for (let i = 0; i < 10; i++) {
-    const hit = (await chain.listUnspent(merchantKey!.lockingHex)).find((u) => u.txid === txid && u.vout === 0);
+    const hit = (await chain.listUnspent(wallet.merchantKey.lockingHex)).find((u) => u.txid === txid && u.vout === 0);
     if (hit) return hit.token?.category.toLowerCase() === category ? hit.token.amount : undefined;
     await new Promise((r) => setTimeout(r, 2000));
   }
@@ -179,12 +192,12 @@ async function oneRun(chain: ElectrumChain, n: number): Promise<PayFacts> {
 }
 
 const feeSats = async (chain: ElectrumChain): Promise<bigint> =>
-  (await chain.listUnspent(feeWallet.lockingHex)).reduce((s, u) => s + (u.token ? 0n : u.sats), 0n);
+  (await chain.listUnspent(wallet.feeWallet.lockingHex)).reduce((s, u) => s + (u.token ? 0n : u.sats), 0n);
 
 /** The spread run needs one plain coin at the fee address for the finisher to lend (server/pay/spread.ts). */
 async function ensureFeeCoin(chain: ElectrumChain): Promise<void> {
   if ((await feeSats(chain)) > 0n) return;
-  const send = spawn(process.execPath, ['--import', 'tsx', 'tools/test-wallet/send.ts', feeWallet.address, FEE_COIN_BCH, '--usd', '0.01', '--why', 'Fee coin for the Sampan Pay spread measurement (stays in the test wallet)'], {
+  const send = spawn(process.execPath, ['--import', 'tsx', 'tools/test-wallet/send.ts', wallet.feeWallet.address, FEE_COIN_BCH, '--usd', '0.01', '--why', 'Fee coin for the Sampan Pay spread measurement (stays in the test wallet)'], {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   const code = await new Promise((r) => send.on('exit', r));
@@ -202,10 +215,10 @@ function startLocal(): { stop: () => void } {
     patch: {
       features: { pay: true },
       pay: { webhook: { allowPrivate: true }, ...(SPREAD ? { spreadBps: SPREAD } : {}) },
-      ops: { testAddresses: [...receive.map((a) => a.address), feeWallet.address] },
-      ...(SPREAD ? { business: { feeAddress: feeWallet.address } } : {}),
+      ops: { testAddresses: [...wallet.receive.map((a) => a.address), wallet.feeWallet.address] },
+      ...(SPREAD ? { business: { feeAddress: wallet.feeWallet.address } } : {}),
     },
-    env: { NODE_EXTRA_CA_CERTS: tls.certFile, ...(SPREAD ? { SAMPAN_SPREAD_KEY: binToHex(keys.privateKey('receive', FEE_INDEX)) } : {}) },
+    env: { NODE_EXTRA_CA_CERTS: tls.certFile, ...(SPREAD ? { SAMPAN_SPREAD_KEY: binToHex(wallet.keys.privateKey('receive', FEE_INDEX)) } : {}) },
   });
   return {
     stop: () => {
@@ -217,6 +230,8 @@ function startLocal(): { stop: () => void } {
 }
 
 async function main(): Promise<void> {
+  guardWalletRead('pay', { live: true }); // guard:call
+  wallet = testWallet();
   const chain = new ElectrumChain(config.electrum.servers);
   if (SPREAD) await ensureFeeCoin(chain);
   const local = LIVE ? undefined : startLocal();
@@ -236,10 +251,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main().then(
-  () => process.exit(0),
-  (e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  },
-);
+void main().then(() => process.exit(0), toolFailed);

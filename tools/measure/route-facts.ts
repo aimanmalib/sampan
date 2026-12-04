@@ -5,7 +5,6 @@
 //   ROUTE_SIGNATURES_OUT=state/route-facts/signatures.json npx playwright test e2e/route-signatures.spec.ts --project=chromium-desktop
 //   npx tsx tools/measure/route-facts.ts [--signatures state/route-facts/signatures.json] [--port 4189] [--write]
 import { readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { makeApi, type Api } from '../../core/client/api.js';
 import { inCard, outCard } from '../../core/client/cost.js';
 import { quoteIn } from '../../core/client/in.js';
@@ -16,8 +15,8 @@ import type { Gas } from '../../core/cost.js';
 import { parseRuns } from '../../core/proof.js';
 import { buildFacts, FEE_AMOUNTS, feeOf, liveRoutes, tradeParts, type Fee, type FeeAmount, type FeePart, type LiveRoute, type SignatureCounts } from '../../core/route-facts.js';
 import { loadConfig } from '../../server/config.js';
-import { parseEnv } from '../test-wallet/keys.js';
-import { arg, runCli } from './run-cli.js';
+import { DryRunStop, guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { arg } from './run-cli.js';
 import { startServer, waitHealthy } from './server.js';
 
 export const FACTS_FILE = 'docs/route-facts.json';
@@ -99,6 +98,7 @@ async function feesFor(quote: Quoter): Promise<Record<FeeAmount, Fee>> {
 }
 
 async function main(): Promise<void> {
+  guardWalletRead('route-facts', { live: false }); // guard:call
   const config = loadConfig('config/sampan.json');
   const pub = publicConfig(config);
   const routes = liveRoutes(config);
@@ -106,11 +106,12 @@ async function main(): Promise<void> {
   const runs = parseRuns(readFileSync('docs/MEASURED.md', 'utf8'));
 
   // The 1Click key, when the env file has one, goes to the local server's env only, as on the live site.
-  const envFile = path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env');
+  // A missing env file means no key; a dry run stop is never swallowed.
   let oneClickKey: string | undefined;
   try {
-    oneClickKey = parseEnv(readFileSync(envFile, 'utf8')).get('ONECLICK_JWT');
-  } catch {
+    oneClickKey = readWalletEnv('route-facts').get('ONECLICK_JWT');
+  } catch (e) {
+    if (e instanceof DryRunStop) throw e;
     oneClickKey = undefined;
   }
   const port = Number(arg('--port') ?? '4189');
@@ -135,4 +136,4 @@ async function main(): Promise<void> {
   }
 }
 
-runCli(main);
+main().then(() => process.exit(0), toolFailed);

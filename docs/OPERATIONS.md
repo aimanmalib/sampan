@@ -97,6 +97,24 @@ configured RPC.
 | 2026-11-16 15:42 | `0x1a877169bB03400fA69EC4813889E78994D194Cb` | ETH (Base) | 0 ETH | 0 | no judge flow spends Sampan funds |
 | 2026-11-16 15:42 | `0x1a877169bB03400fA69EC4813889E78994D194Cb` | USDC (Base) | 0.00 USDC | 0 | no judge flow spends Sampan funds |
 
+## Wallet switch for the measuring tools
+
+Every tool that reads the test wallet calls `guardWalletRead` before it reads `.env` (ADR 0099). The tools that sign or
+broadcast on mainnet run only with `SAMPAN_HANTAR_HIDUP=1` set for that one command, for example
+`SAMPAN_HANTAR_HIDUP=1 npx tsx tools/measure/pay.ts --runs 1`; without it they exit 3 (`LiveBroadcastRefused`) and nothing is
+read or sent. Never put the switch in a shell profile or a script.
+
+| Needs `SAMPAN_HANTAR_HIDUP=1` | Runs without it |
+| --- | --- |
+| `tools/test-wallet/send.ts`, `connect.ts`, `gas-fund.ts` | `gas-fund.ts --quote-only`, `keys.ts` |
+| `tools/measure/pay.ts`, `land.ts`, `give-back.ts --open` | `give-back.ts --finish` (reads no key) |
+| `tools/measure/in-run.ts`, `out-run.ts` | the same two with `--quote-only` |
+| `tools/video/record.ts` with a paid scene (`swap`, `land`, `in`, or `all`) | `record.ts` with any other scene |
+| | `tools/measure/funds.ts`, `route-facts.ts` (read only) |
+
+The tools that `pay.ts`, `land.ts` and `give-back.ts` start (`send.ts`, `connect.ts`) inherit the switch from their parent.
+When `SAMPAN_HANTAR_KERING` is set (every test run) each of these tools exits 4 (`DryRunStop`) before reading `.env`.
+
 ## Sweeping the test wallet
 
 `scripts/test-wallet-sweep.sh` sends every plain BCH coin of the test wallet to one address in one transaction, for when the

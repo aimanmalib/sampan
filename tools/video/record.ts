@@ -16,10 +16,11 @@ import { hdKeysFromPhrase } from '../../core/client/session.js';
 import { deriveAddress } from '../../core/wallet.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { appendRuns } from '../measure/runs.js';
 import { checkRun, electrumLookup, SEEN_DEFAULTS } from '../measure/seen.js';
-import { arg, need, runCli } from '../measure/run-cli.js';
+import { arg, need } from '../measure/run-cli.js';
 import { bringIn, EVM_BRIDGE } from './scene-in.js';
 import { front, how, land, swap, type SceneValue } from './scene-live.js';
 import { receiptScene } from './scene-receipt.js';
@@ -36,20 +37,24 @@ const DEFAULT_ENGINES: Record<Scene, Engine[]> = {
   receipt: ['chromium-desktop'],
 };
 
+/** Scenes that pay from the test wallet: recording one of them needs SAMPAN_HANTAR_HIDUP=1. */
+const PAID = new Set<Scene>(['swap', 'land', 'in']);
+
 async function main(): Promise<void> {
+  const sceneArg = arg('--scene') ?? 'all';
+  const scenes: Scene[] = sceneArg === 'all' ? [...SCENES] : SCENES.includes(sceneArg as Scene) ? [sceneArg as Scene] : [];
+  if (!scenes.length) throw new Error(`--scene is one of ${SCENES.join(', ')} or all`);
+  guardWalletRead('record', { live: scenes.some((s) => PAID.has(s)) }); // guard:call
   const config = loadConfig('config/sampan.json');
   const en = JSON.parse(readFileSync('lang/en.json', 'utf8')) as Record<string, string>;
   const base = (arg('--base') ?? 'https://sampan.sasateguh.com').replace(/\/$/, '');
   const out = arg('--out') ?? 'state/video';
   const write = process.argv.includes('--write');
-  const sceneArg = arg('--scene') ?? 'all';
-  const scenes: Scene[] = sceneArg === 'all' ? [...SCENES] : SCENES.includes(sceneArg as Scene) ? [sceneArg as Scene] : [];
-  if (!scenes.length) throw new Error(`--scene is one of ${SCENES.join(', ')} or all`);
   const engineArg = arg('--engine');
   const enginesFor = (s: Scene): Engine[] =>
     engineArg === undefined ? DEFAULT_ENGINES[s] : engineArg === 'both' ? [...ENGINES] : ENGINES.includes(engineArg as Engine) ? [engineArg as Engine] : [];
 
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('record');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const keys = hdKeysFromPhrase(phrase);
@@ -122,4 +127,4 @@ async function main(): Promise<void> {
   }
 }
 
-runCli(main);
+main().then(() => process.exit(0), toolFailed);

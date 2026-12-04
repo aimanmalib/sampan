@@ -9,14 +9,14 @@
 // is found at the owner's address. `seconds` runs from the payment to the return, block wait included.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { hdKeysFromPhrase } from '../../core/client/session.js';
 import { makeCard, paramsOf, type LandingCard } from '../../core/landing-card.js';
 import { LANDING_RATE_DEN } from '../../core/landing.js';
 import { deriveAddress, parseUnits } from '../../core/wallet.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
-import { SECRET_KEYS, parseEnv } from '../test-wallet/keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from '../test-wallet/guard.js';
+import { SECRET_KEYS } from '../test-wallet/keys.js';
 import { appendRuns, type Run } from './runs.js';
 
 const arg = (name: string, fallback: string): string => {
@@ -50,11 +50,12 @@ const run = (args: string[]): Promise<{ code: number | null; out: string }> =>
   });
 
 async function open(): Promise<void> {
+  guardWalletRead('give-back', { live: true }); // guard:call
   if (existsSync(STATE)) throw new Error(`${STATE} exists: finish that landing first`);
   const bch = arg('--bch', '0.003');
   const usd = arg('--usd', '');
   if (!(Number(usd) > 0) || parseUnits(bch, 8) === undefined) throw new Error('usage: give-back.ts --open --bch <bch> --usd <value>');
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('give-back');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const i = Number(arg('--owner', '8'));
@@ -104,8 +105,5 @@ async function finish(): Promise<void> {
 
 void (process.argv.includes('--finish') ? finish() : process.argv.includes('--open') ? open() : Promise.reject(new Error('pass --open or --finish'))).then(
   () => process.exit(0),
-  (e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  },
+  toolFailed,
 );
