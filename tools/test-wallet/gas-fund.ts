@@ -1,12 +1,12 @@
 // One gas funding swap for the EVM test key (KMR5): BCH from the mainnet test wallet to a chain's gas coin through
 // THORChain (e.g. ETH.ETH), so the key can pay for approve + router deposit when Bring in is measured. Not a
 // measured crossing: it is recorded in the ledger only, never as an `out` Runs row.
-//   npx tsx tools/test-wallet/gas-fund.ts --asset ETH.ETH --sats 450000 --max-usd 1.5 [--quote-only]
+//   SAMPAN_HANTAR_HIDUP=1 npx tsx tools/test-wallet/gas-fund.ts --asset ETH.ETH --sats 450000 --max-usd 1.5 [--quote-only]
+// Without SAMPAN_HANTAR_HIDUP=1 only --quote-only runs (exit 3 otherwise); see guard.ts.
 // The memo is checked to name the asset, the test key's address and at least the quoted minimum; the deposit passes
 // checkTransaction (THORChain rule 6) and the VM before it is broadcast. The value in USD is read from THORChain's
 // own pool price of the gas coin; above --max-usd or the test budget nothing is sent.
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseAddress } from '../../core/address.js';
 import { checkTransaction } from '../../core/check.js';
@@ -21,7 +21,8 @@ import { ThorchainRoute } from '../../server/routes/thorchain.js';
 import { Thornode } from '../../server/routes/thornode.js';
 import { overBudget } from '../measure/out-plan.js';
 import { testWalletCoins } from './coins.js';
-import { SECRET_KEYS, parseEnv } from './keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from './guard.js';
+import { SECRET_KEYS } from './keys.js';
 import { record, spentOn } from './ledger.js';
 import type { Budget } from './policy.js';
 
@@ -40,6 +41,7 @@ export function refuseFunding(usd: number, maxUsd: number, budget: Budget, spent
 const LEDGER = 'state/test-ledger.jsonl';
 
 async function main(): Promise<void> {
+  guardWalletRead('gas-fund', { live: !process.argv.includes('--quote-only') }); // guard:call
   const arg = (name: string): string | undefined => {
     const i = process.argv.indexOf(name);
     return i > 0 ? process.argv[i + 1] : undefined;
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
   if (!/^[A-Z]+\.[A-Z]+$/.test(asset) || sats <= 0n || !(maxUsd > 0)) throw new Error('usage: gas-fund.ts --asset <CHAIN.COIN> --sats <n> --max-usd <usd>');
   const [chainKey, coin] = asset.split('.') as [string, string];
   const config = loadConfig('config/sampan.json');
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('gas-fund');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   const evmKey = env.get(SECRET_KEYS.evm);
   if (!phrase || !evmKey) throw new Error('the env file needs the mainnet phrase and the EVM test key');
@@ -108,11 +110,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  void main().then(
-    () => process.exit(0),
-    (e: unknown) => {
-      console.error(e instanceof Error ? e.message : e);
-      process.exit(1);
-    },
-  );
+  void main().then(() => process.exit(0), toolFailed);
 }

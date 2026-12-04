@@ -12,6 +12,7 @@ export NO_COLOR=1
 echo "== lint";      npm run -s lint
 echo "== types";     npm run -s typecheck
 echo "== unit";      npx vitest run --reporter=dot
+echo "== guards";    bash scripts/check-wallet-guards.sh   # each wallet guard line removed must turn its tests red (ADR 0099)
 echo "== build";     npm run -s build
 if [ "${CI:-}" = "1" ]; then
   echo "== browsers"; npx playwright install --with-deps chromium webkit >/dev/null

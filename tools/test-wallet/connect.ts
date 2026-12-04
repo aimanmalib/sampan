@@ -1,22 +1,24 @@
 // Headless test wallet: pair with a WizardConnect link and sign what the policy approves.
-//   npm run test-wallet -- <wiz://link> <intent.json> [--timeout-seconds 300] [--signatures 1]
+//   SAMPAN_HANTAR_HIDUP=1 npm run test-wallet -- <wiz://link> <intent.json> [--timeout-seconds 300] [--signatures 1]
+// Without SAMPAN_HANTAR_HIDUP=1 it exits 3 before reading the env file (guard.ts).
 // Reads SAMPAN_TEST_BCH_PHRASE from the env file (SAMPAN_ENV_FILE, default .env), the budget from
 // state/budget.json and the spending record from state/test-ledger.jsonl. The intent file is read again for
 // every request, so a measuring script can write what the page showed just before it asks. Exits after the
 // given number of signatures, or after the first refusal.
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { WalletConnectionManager } from '@wizardconnect/wallet';
 import { hdKeysFromPhrase } from '../../core/client/session.js';
 import { deriveAddress, WALLET_PATHS } from '../../core/wallet.js';
 import { askFromRequest, testWalletAdapter } from './adapter.js';
-import { SECRET_KEYS, parseEnv } from './keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from './guard.js';
+import { SECRET_KEYS } from './keys.js';
 import { record, spentOn } from './ledger.js';
 import { review, type Budget, type Intent } from './policy.js';
 
 const OWN_ADDRESSES_PER_PATH = 40;
 
 function main(): void {
+  guardWalletRead('connect', { live: true }); // guard:call
   const [uri, intentFile] = process.argv.slice(2);
   if (!uri?.startsWith('wiz') || !intentFile) throw new Error('usage: connect.ts <wiz://link> <intent.json>');
   const flag = (name: string, fallback: number): number => {
@@ -25,7 +27,7 @@ function main(): void {
   };
   const timeoutSeconds = flag('--timeout-seconds', 300);
   let signaturesLeft = flag('--signatures', 1);
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('connect');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const keys = hdKeysFromPhrase(phrase);
@@ -71,4 +73,9 @@ function main(): void {
   console.log('paired; waiting for a sign request');
 }
 
-main();
+// The connection manager keeps the process alive after main returns; it exits on its own.
+try {
+  main();
+} catch (e) {
+  toolFailed(e);
+}

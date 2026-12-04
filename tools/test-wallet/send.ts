@@ -1,9 +1,9 @@
 // Pay plain BCH from the mainnet test wallet, inside the test budget.
-//   npm run test-wallet:send -- <bitcoincash:address> <bch> --usd <value> [--why "text for the ledger"]
+//   SAMPAN_HANTAR_HIDUP=1 npm run test-wallet:send -- <bitcoincash:address> <bch> --usd <value> [--why "text for the ledger"]
+// Without SAMPAN_HANTAR_HIDUP=1 it exits 3 before reading the env file (guard.ts).
 // Scans the first addresses of the receive and change paths over Electrum, pays from plain coins, sends change
 // to change/0, checks the signed transaction in the VM, broadcasts it and records the spend.
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { parseAddress } from '../../core/address.js';
 import { hdKeysFromPhrase, signWithHdKeys } from '../../core/client/session.js';
 import { verifyTransaction } from '../../core/tx/verify.js';
@@ -11,13 +11,15 @@ import { deriveAddress, parseUnits } from '../../core/wallet.js';
 import { outputToWire, txFromHex, txToHex } from '../../core/wire.js';
 import { ElectrumChain } from '../../server/chain/electrum.js';
 import { loadConfig } from '../../server/config.js';
-import { SECRET_KEYS, parseEnv } from './keys.js';
+import { guardWalletRead, readWalletEnv, toolFailed } from './guard.js';
+import { SECRET_KEYS } from './keys.js';
 import { record, spentOn } from './ledger.js';
 import { buildPayment } from '../../core/tx/payment.js';
 import { testWalletCoins } from './coins.js';
 import type { Budget } from './policy.js';
 
 async function main(): Promise<void> {
+  guardWalletRead('send', { live: true }); // guard:call
   const [to, bch] = process.argv.slice(2);
   const flag = (name: string): string | undefined => {
     const i = process.argv.indexOf(name);
@@ -32,7 +34,7 @@ async function main(): Promise<void> {
   const spent = spentOn(ledger, new Date().toISOString().slice(0, 10));
   if (usd > budget.maxUsdPerTx || spent + usd > budget.maxUsdPerDay) throw new Error(`USD ${usd} is outside the budget (spent today ${spent})`);
 
-  const env = parseEnv(readFileSync(path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env'), 'utf8'));
+  const env = readWalletEnv('send');
   const phrase = env.get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the env file`);
   const keys = hdKeysFromPhrase(phrase);
@@ -55,10 +57,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main().then(
-  () => process.exit(0),
-  (e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  },
-);
+void main().then(() => process.exit(0), toolFailed);

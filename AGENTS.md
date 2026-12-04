@@ -24,6 +24,7 @@ Modules, data flow, trust boundaries and scaling are in [`docs/ARCHITECTURE.md`]
 - Public numbers come only from `docs/MEASURED.md` or the live stats endpoint.
 - Small modules (aim for 300 lines or fewer). Record a decision as an ADR when the plan leaves it open.
 - Small commits, plain English messages, no history rewrites.
+- Tests never touch the real test wallet (ADR 0099). Every test run sets `SAMPAN_HANTAR_KERING=1` (`vitest.config.ts`; spawned tools get it in their own env plus the `tests/support/no-wallet-io.ts` preload), and each wallet tool stops before reading `.env` or a key file (exit 4, `DryRunStop`). A tool that signs or broadcasts on mainnet runs only when the operator sets `SAMPAN_HANTAR_HIDUP=1` explicitly for that one command; without it the tool exits 3 (`LiveBroadcastRefused`) and nothing is read or sent. Never set `SAMPAN_HANTAR_HIDUP` in a shell profile, a test, the vitest config or a script. Read wallet secrets only through `readWalletEnv`/`walletEnvPath` in `tools/test-wallet/guard.ts`, after a `guardWalletRead(...) // guard:call` line; `scripts/check-wallet-guards.sh` proves each guard line is tested.
 
 ## Commands
 

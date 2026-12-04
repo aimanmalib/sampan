@@ -1,12 +1,14 @@
 // Create the test wallet secrets once and show their public addresses.
 //   npm run test-wallet:keys            print the addresses (creates any missing secret first)
 //   SAMPAN_ENV_FILE=<path>              env file to use (default .env in the repository root)
+// Stops before touching the env file when SAMPAN_HANTAR_KERING is set (exit 4, see guard.ts).
 // Secrets are only ever written to the env file (mode 0600, replaced atomically) and never printed.
 // An existing value is never replaced: losing a funded phrase would lose the test funds.
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BCH_RECEIVE_PATH, deriveBchKey, evmAddress, isValidBip39Phrase, isValidEvmKey, newBip39Phrase } from '../../core/keys.js';
+import { guardWalletRead, toolFailed, walletEnvPath } from './guard.js';
 
 export const SECRET_KEYS = {
   bchMainnet: 'SAMPAN_TEST_BCH_PHRASE',
@@ -54,7 +56,8 @@ export function ensureSecrets(file: string): Map<string, string> {
 }
 
 function main(): void {
-  const file = path.resolve(process.env.SAMPAN_ENV_FILE ?? '.env');
+  guardWalletRead('keys', { live: false }); // guard:call
+  const file = walletEnvPath('keys');
   const env = ensureSecrets(file);
   const main = deriveBchKey(env.get(SECRET_KEYS.bchMainnet) ?? '', 'mainnet');
   const chip = deriveBchKey(env.get(SECRET_KEYS.bchChipnet) ?? '', 'chipnet');
@@ -65,4 +68,10 @@ function main(): void {
   console.log(`evm          ${evmAddress(env.get(SECRET_KEYS.evm) ?? '')}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
+  try {
+    main();
+  } catch (e) {
+    toolFailed(e);
+  }
+}
