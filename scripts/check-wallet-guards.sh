@@ -67,7 +67,8 @@ check() {  # $1 tag, $2 file, $3 line, $4 test filter; the file in the copy is a
   fi
 }
 
-# 1. Remove each guard line.
+# 1. Remove each guard line: guard:live, guard:dry and guard:env-dry in guard.ts (tests 'wallet guard core') and every
+#    guard:call in a tool (tests 'wallet guard <tool>').
 mapfile -t lines < <(git grep -n -E '// guard:(live|dry|env-dry|call)$' -- 'tools/*.ts')
 [ "${#lines[@]}" -gt 0 ] || { echo "no guard lines found" >&2; exit 1; }
 for entry in "${lines[@]}"; do
