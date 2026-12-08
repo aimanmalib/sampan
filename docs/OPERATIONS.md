@@ -143,7 +143,8 @@ from the repository root, with this argument list and working directory:
 - Add `--cuba` (alias `--dry-run`) at the end for a preview: it lists every plain coin, the total, the fee, the amount to `{ke}`
   and the token coins, then exits 0 without signing anything. Outpoints are cut to their first 16 hex characters, so a preview
   never prints a full 64 character transaction id.
-- Coins that carry a CashToken are listed and left in place; they are not inputs of the sweep.
+- Coins that carry a CashToken are listed and left in place; they are not inputs of the sweep. Sweep them first with
+  the token sweep below.
 - In a real sweep stdout is exactly one line, the 64 hex character transaction id; everything else (including the Node
   version line from nvm) goes to stderr. Exit code 0 means the transaction was broadcast.
 - The fee is size times `satsPerByte` and must stay within `capSats`; the swept amount must reach `minSendSats`
@@ -151,3 +152,44 @@ from the repository root, with this argument list and working directory:
 - It works from a scheduler with a bare PATH: the wrapper switches to Node 22 from nvm when the `node` on PATH is older.
 - A real sweep writes one `sweep to owner` line with `usd: 0` to `state/test-ledger.jsonl`; the daily test budget does not
   apply, because the money returns to its owner instead of being spent.
+
+## Sweeping the token coins of the test wallet
+
+`tools/test-wallet/sweep-tokens.ts` sends every coin of the test wallet that carries a CashToken (PUSD, MUSD, any other
+fungible category and every NFT) to one token-aware address in one transaction (decision record
+`docs/decisions/0100-test-wallet-token-sweep.md`). A closing tool runs it before the plain sweep above, without a shell,
+from the repository root, with this argument list and working directory:
+
+```json
+{
+  "arahan": ["{node}", "--import", "tsx", "tools/test-wallet/sweep-tokens.ts", "--key-file", "{kunci}", "--from", "{alamat}", "--to", "{ke_token}"],
+  "cwd": "~/sampan",
+  "bendera_cuba": "--cuba"
+}
+```
+
+| Placeholder | Filled with |
+| --- | --- |
+| `{node}` | the full path of a Node 22 binary (there is no wrapper that switches Node for this tool) |
+| `{kunci}` | the path of the env file that holds `SAMPAN_TEST_BCH_PHRASE` (the path, never its contents) |
+| `{alamat}` | the first receive address of the test wallet (m/44'/145'/0'/0/0), `bitcoincash:qqyuz8zh06c8h39guuedjpfvnlvjeg394ucvfe6ltt`, in q or z form |
+| `{ke_token}` | the receiving token-aware P2PKH address (`bitcoincash:z...`), not an address of the test wallet itself |
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | preview printed (`--cuba`), or the transaction was broadcast and its id is the only line on stdout |
+| 1 | refused with a named reason: `--from` is not the phrase's first receive address, `--to` is not a token-aware P2PKH address or belongs to the wallet, no token coin, too few plain sats, fee above `capSats`, network or VM failure |
+| 2 | unknown, repeated or missing flag; nothing was read |
+| 3 | `LiveBroadcastRefused`: a real sweep without `SAMPAN_HANTAR_HIDUP=1`; nothing was read, signed or sent |
+| 4 | `DryRunStop`: `SAMPAN_HANTAR_KERING` is set (every test run); stopped before the key file is read |
+
+- The live switch is `SAMPAN_HANTAR_HIDUP=1`, passed by the closing tool in the environment of the subprocess for that
+  one command, never in a shell profile. A `--cuba` preview (alias `--dry-run`) does not need it.
+- Inputs are every token coin plus, only when they are short, plain coins largest first. Each output carries
+  `tokenOutputSats` sats (`config/test-wallet-sweep.json`), one per fungible category and one per NFT; the rest after
+  the fee goes to the first output, so nothing returns to the wallet. Plain coins not needed stay for the plain sweep.
+- The preview builds, signs and checks the transaction in the VM, then prints a summary: coin counts, one line per
+  output (`PUSD 8.46` for a known category, `category <16 hex>... amount <raw units>` for an unknown one,
+  `nft <capability> category <16 hex>...`), total, fee and sats that arrive. It never prints a 64 hex character string.
+- A real sweep writes one `sweep tokens to owner` line with `usd: 0` to `state/test-ledger.jsonl`. The phrase, private
+  keys and the key file contents are never printed.
