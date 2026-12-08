@@ -48,6 +48,13 @@ run_tests() {
 base=$(run_tests '')
 if [ "$base" != green ]; then
   tail -n 40 "$work/log" >&2
+  # The JSON reporter keeps failures out of the log: name each failing test and the start of its message.
+  [ -f "$work/result.json" ] && node -e '
+    const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    for (const f of r.testResults) {
+      if (f.status !== "passed" && f.message) console.error(`${f.name}: ${f.message.slice(0, 300)}`);
+      for (const a of f.assertionResults) if (a.status === "failed") console.error(`failed: ${a.fullName}: ${(a.failureMessages || []).join(" ").slice(0, 300)}`);
+    }' "$work/result.json"
   echo "guard tests are not green before mutation ($base)" >&2
   exit 1
 fi
