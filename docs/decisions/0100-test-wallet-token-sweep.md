@@ -55,7 +55,13 @@ would be wrong. The token sweep must sign over the full libauth outputs.
 - Tests on a fake chain (no network, the public BIP39 test vector): `tests/test-wallet-sweep-tokens.test.ts` covers a
   wallet with PUSD, MUSD, an unknown category, an NFT with a commitment sharing that category and a bare NFT; the
   broadcast transaction passes the VM with every token and NFT output exact.
-- Counts of tests and mutants: see the commit that adds this record and `docs/BUILD-LOG.md`.
+- Depot gate run on 4d3e645, 2026-12-08: 1122 unit tests in 130 files passed (10 new in
+  `tests/test-wallet-sweep-tokens.test.ts`, 3 new in `tests/wallet-guard.test.ts`); `scripts/check-wallet-guards.sh`
+  printed `guard mutants: 22 red of 22`, including the new `guard:call` of `sweep-tokens.ts` and its command line entry.
+  The end-to-end stage of that run failed on one WebKit check of the pay page (an `/api/depth` request blocked by
+  access control); this change touches no page or server code.
+- The mutation check copies tracked files only, so a run on an uncommitted patch where the new files are not yet
+  added to git reports a red base; the script now names the failing tests when that happens.
 
 ## Undo
 
