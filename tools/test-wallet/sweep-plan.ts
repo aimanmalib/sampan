@@ -31,7 +31,7 @@ export interface SweepCoin {
   lockingHex: string;
   /** Wallet path, e.g. "change/2". */
   path: string;
-  token?: { category: string; amount: bigint; nft?: { capability: string } };
+  token?: { category: string; amount: bigint; nft?: { capability: string; commitment: string } };
 }
 
 export interface SweepPlan {

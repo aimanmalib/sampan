@@ -46,39 +46,40 @@ export interface SweepDeps {
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 const USAGE = 'usage: test-wallet-sweep.sh --key-file <env file> --to <bitcoincash:address> --from <bitcoincash:address> [--cuba]';
 
-interface Args {
+export interface Args {
   keyFile: string;
   to: string;
   from: string;
   preview: boolean;
 }
 
-function parseArgs(argv: string[]): Args {
+/** Exported for sweep-tokens.ts, which takes the same arguments; `usage` is the line printed on a bad argument. */
+export function parseArgs(argv: string[], usage = USAGE): Args {
   const v: Partial<Record<'--key-file' | '--to' | '--from', string>> = {};
   let preview = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--cuba' || a === '--dry-run') preview = true;
     else if ((a === '--key-file' || a === '--to' || a === '--from') && i + 1 < argv.length && v[a] === undefined) v[a] = argv[++i]!;
-    else throw new Error(`unexpected argument at position ${i + 1}\n${USAGE}`);
+    else throw new Error(`unexpected argument at position ${i + 1}\n${usage}`);
   }
-  if (!v['--key-file'] || !v['--to'] || !v['--from']) throw new Error(USAGE);
+  if (!v['--key-file'] || !v['--to'] || !v['--from']) throw new Error(usage);
   return { keyFile: v['--key-file'], to: v['--to'], from: v['--from'], preview };
 }
 
 /** Replaces every secret-looking piece of a line, so no error path can leak the phrase or the key file. */
-function scrubber(secrets: string[]): (line: string) => string {
+export function scrubber(secrets: string[]): (line: string) => string {
   return (line) => secrets.filter((s) => s.length >= 8).reduce((l, s) => l.split(s).join('[hidden]'), line);
 }
 
-function phraseKeys(keyText: string): { keys: HdKeys; secrets: string[] } {
+export function phraseKeys(keyText: string): { keys: HdKeys; secrets: string[] } {
   const phrase = parseEnv(keyText).get(SECRET_KEYS.bchMainnet);
   if (!phrase) throw new Error(`${SECRET_KEYS.bchMainnet} is missing from the key file`);
   if (!isValidBip39Phrase(phrase)) throw new Error(`${SECRET_KEYS.bchMainnet} in the key file is not a valid BIP39 phrase`);
   return { keys: hdKeysFromPhrase(phrase), secrets: [phrase.trim(), ...keyText.split('\n').map((l) => l.trim())] };
 }
 
-async function scan(chain: SweepChain, keys: HdKeys, gap: number): Promise<{ coins: SweepCoin[]; ownLocks: string[]; looked: string[] }> {
+export async function scan(chain: SweepChain, keys: HdKeys, gap: number): Promise<{ coins: SweepCoin[]; ownLocks: string[]; looked: string[] }> {
   const coins: SweepCoin[] = [];
   const ownLocks: string[] = [];
   const looked: string[] = [];
@@ -95,6 +96,41 @@ async function scan(chain: SweepChain, keys: HdKeys, gap: number): Promise<{ coi
   return { coins, ownLocks, looked };
 }
 
+/** Reads the key file named by --key-file; the error never repeats the path or the content. */
+export function readKeyFile(deps: Pick<SweepDeps, 'readText'>, file: string): string {
+  try {
+    return deps.readText(file);
+  } catch {
+    throw new Error('cannot read the key file');
+  }
+}
+
+/** Exit code and stderr line of a failed run: 3 refused to go live, 4 dry run stop, 1 anything else. */
+export function failed(e: unknown, err: (line: string) => void): number {
+  if (e instanceof LiveBroadcastRefused || e instanceof DryRunStop) {
+    err(`${e.name}: ${e.message}`);
+    return exitCodeFor(e);
+  }
+  err(e instanceof Error ? e.message : String(e));
+  return 1;
+}
+
+/** Command line entry shared with sweep-tokens.ts: the real network, files, ledger and process.env. */
+export async function runCli(main: (argv: string[], deps: SweepDeps) => Promise<number>): Promise<void> {
+  const { ElectrumChain } = await import('../../server/chain/electrum.js');
+  const { record } = await import('./ledger.js');
+  const code = await main(process.argv.slice(2), {
+    chain: (servers) => new ElectrumChain(servers),
+    readText: (file) => readFileSync(path.resolve(file), 'utf8'),
+    out: (line) => process.stdout.write(`${line}\n`),
+    err: (line) => process.stderr.write(`${line}\n`),
+    ledger: (line) => record(path.join(ROOT, 'state/test-ledger.jsonl'), line),
+    env: process.env,
+  });
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), 100).unref();
+}
+
 /** Returns the exit code: 0 done, 1 refused or failed, 2 bad arguments, 3 a real sweep without SAMPAN_HANTAR_HIDUP=1, 4 a dry run stop. */
 export async function run(argv: string[], deps: SweepDeps): Promise<number> {
   let scrub = (line: string): string => line;
@@ -109,13 +145,7 @@ export async function run(argv: string[], deps: SweepDeps): Promise<number> {
       return 2;
     }
     guardWalletRead('sweep', { live: !args.preview }, deps.env); // guard:call
-    let keyText: string;
-    try {
-      keyText = deps.readText(args.keyFile);
-    } catch {
-      throw new Error('cannot read the key file');
-    }
-    const { keys, secrets } = phraseKeys(keyText);
+    const { keys, secrets } = phraseKeys(readKeyFile(deps, args.keyFile));
     scrub = scrubber(secrets);
     const first = deriveAddress(keys.publicKey('receive', 0), 'receive', 0, 'bitcoincash');
     checkSource(args.from, first.lockingHex);
@@ -148,28 +178,12 @@ export async function run(argv: string[], deps: SweepDeps): Promise<number> {
     }
     return 0;
   } catch (e) {
-    if (e instanceof LiveBroadcastRefused || e instanceof DryRunStop) {
-      err(`${e.name}: ${e.message}`);
-      return exitCodeFor(e);
-    }
-    err(e instanceof Error ? e.message : String(e));
-    return 1;
+    return failed(e, err);
   } finally {
     await chain?.close().catch(() => undefined);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { ElectrumChain } = await import('../../server/chain/electrum.js');
-  const { record } = await import('./ledger.js');
-  const code = await run(process.argv.slice(2), {
-    chain: (servers) => new ElectrumChain(servers),
-    readText: (file) => readFileSync(path.resolve(file), 'utf8'),
-    out: (line) => process.stdout.write(`${line}\n`),
-    err: (line) => process.stderr.write(`${line}\n`),
-    ledger: (line) => record(path.join(ROOT, 'state/test-ledger.jsonl'), line),
-    env: process.env,
-  });
-  process.exitCode = code;
-  setTimeout(() => process.exit(code), 100).unref();
+  await runCli(run);
 }

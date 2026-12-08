@@ -12,7 +12,7 @@ root=$PWD
 while IFS= read -r name; do unset "$name"; done < <(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p')
 [ -d node_modules ] || { echo "node_modules is missing: run npm ci first" >&2; exit 1; }
 
-tests=(tests/wallet-guard.test.ts tests/test-wallet-sweep.test.ts tests/test-wallet-gas-fund.test.ts tests/test-wallet-keys.test.ts)
+tests=(tests/wallet-guard.test.ts tests/test-wallet-sweep.test.ts tests/test-wallet-sweep-tokens.test.ts tests/test-wallet-gas-fund.test.ts tests/test-wallet-keys.test.ts)
 work=$(mktemp -d "${TMPDIR:-/tmp}/sampan-mutants-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 copy=$work/repo
@@ -92,6 +92,7 @@ entries=(
   "tools/test-wallet/gas-fund.ts|if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {"
   "tools/test-wallet/keys.ts|if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {"
   "tools/test-wallet/sweep.ts|if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {"
+  "tools/test-wallet/sweep-tokens.ts|if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {"
 )
 for entry in "${entries[@]}"; do
   file=${entry%%|*}; cond=${entry#*|}

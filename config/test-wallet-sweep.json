@@ -1,5 +1,6 @@
 {
   "capSats": 20000,
   "satsPerByte": 1,
-  "minSendSats": 10000
+  "minSendSats": 10000,
+  "tokenOutputSats": 1000
 }
