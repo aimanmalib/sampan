@@ -21,6 +21,8 @@ was. A failed browser check rolled back, but the script then ended with the exit
 - `deploy/deploy.sh` gives a new container `HEALTHY_WITHIN` seconds (60) to become healthy and prints how long it took.
   If it does not, the script holds the previous image as before and runs it again. After any rollback the deploy exits 1.
 - `--rollback` only warns when the previous image is slow to become healthy: there is nothing further to return to.
+- The live browser check runs `BROWSER_WORKERS` browsers in parallel (2). The Playwright default is half the CPUs, 8 on
+  the build host, and the first deploy of this change was rolled back by timeouts there while the server answered normally.
 - `tests/deploy-healthcheck.test.ts` reads the timing from the Dockerfile and runs `deploy.sh` with stubs for Docker, the
   network and the browser, so the rollback paths are tested without a container.
 

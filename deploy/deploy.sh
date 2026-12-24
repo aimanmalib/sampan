@@ -18,6 +18,7 @@ BUILD_CMD=${BUILD_CMD:-docker build}
 MIN_FREE_GB=${MIN_FREE_GB:-8}
 BROWSER_CMD=${BROWSER_CMD:-}
 HEALTHY_WITHIN=${HEALTHY_WITHIN:-60}   # seconds a new container gets to become healthy before the deploy rolls back
+BROWSER_WORKERS=${BROWSER_WORKERS:-2}   # parallel browsers in the live check; the Playwright default (half the CPUs) times out on a busy host
 export SAMPAN_NETWORK PROXY_CONTAINER SAMPAN_TEST_ADDRESSES SAMPAN_PAY_DEMO_SECRET   # compose reads these (proxy name, team wallet addresses, demo shop hook secret)
 DC="docker compose -f compose.yaml"
 URL="https://$SAMPAN_DOMAIN"
@@ -39,7 +40,7 @@ hold_previous() {  # $1 = image ID the replaced container ran: keep it by ID in 
 }
 
 browser_check() {  # front page, two engines, against the public URL; a test is retried twice before it counts as failed (a loaded host times out, a broken page fails all three)
-  (cd .. && E2E_BASE_URL="$URL" $BROWSER_CMD npx playwright test e2e/front.spec.ts e2e/how.spec.ts e2e/legal.spec.ts e2e/health.spec.ts e2e/a11y.spec.ts e2e/measured.spec.ts e2e/not-found.spec.ts e2e/pay-live.spec.ts e2e/finished.spec.ts --retries=2 --reporter=line)
+  (cd .. && E2E_BASE_URL="$URL" $BROWSER_CMD npx playwright test e2e/front.spec.ts e2e/how.spec.ts e2e/legal.spec.ts e2e/health.spec.ts e2e/a11y.spec.ts e2e/measured.spec.ts e2e/not-found.spec.ts e2e/pay-live.spec.ts e2e/finished.spec.ts --retries=2 --workers="$BROWSER_WORKERS" --reporter=line)
 }
 
 roll_back() {  # $1 = reason: run the previous image again when one is held; the deploy itself has failed either way

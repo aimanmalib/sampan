@@ -74,7 +74,7 @@ esac`);
     stub('getent', 'exit 0');
     stub('df', 'printf "Avail\\n 100G\\n"');
     stub('curl', 'printf 200');
-    stub('npx', 'exit "$BROWSER_RC"');
+    stub('npx', `echo "$*" >> "${root}/npx.log"\nexit "$BROWSER_RC"`);
     env = { PATH: bin, HOME: root, TMPDIR: root, HEALTHY_WITHIN: '1', NEW_HEALTH: 'healthy', BROWSER_RC: '0' };
     const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@site.test', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, env });
     git('init', '-q');
@@ -88,6 +88,13 @@ esac`);
     expect(r.out).toContain('container sampan healthy after');
     expect(r.code).toBe(0);
     expect(r.running).not.toBe('old-1');
+  });
+
+  it('limits the parallel browsers of the live check, with BROWSER_WORKERS to change it', () => {
+    deploy({});
+    deploy({ BROWSER_WORKERS: '5' });
+    const runs = readFileSync(path.join(root, 'npx.log'), 'utf8').trim().split('\n');
+    expect(runs.map((l) => /--workers=(\d+)/.exec(l)?.[1])).toEqual(['2', '5']);
   });
 
   it('returns to the previous image and exits 1 when the new container is not healthy in time', () => {
