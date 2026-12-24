@@ -3,8 +3,9 @@
 #   deploy/deploy.sh              build HEAD from a clean `git archive`, run it, install the route, verify
 #   deploy/deploy.sh --rollback   run the previous image again (held by the stopped `sampan-undo` container)
 #   deploy/deploy.sh --status     container, tags, rollback image and the public health code
-# Verification: /healthz through the public URL (retried), then the front page browser test (Chromium desktop
-# and WebKit iPhone 13, no console errors) against the public URL. A failed browser test rolls back.
+# Verification: the container is healthy within 60 s, /healthz through the public URL (retried), then the front page
+# browser test (Chromium desktop and WebKit iPhone 13, no console errors) against the public URL. An unhealthy
+# container or a failed browser test rolls back, and the deploy exits 1.
 # Host values live in deploy/hos.env (not tracked; see deploy/hos.env.example). The container holds no keys.
 set -euo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
@@ -16,6 +17,7 @@ cd "$(dirname "$0")"
 BUILD_CMD=${BUILD_CMD:-docker build}
 MIN_FREE_GB=${MIN_FREE_GB:-8}
 BROWSER_CMD=${BROWSER_CMD:-}
+HEALTHY_WITHIN=${HEALTHY_WITHIN:-60}   # seconds a new container gets to become healthy before the deploy rolls back
 export SAMPAN_NETWORK PROXY_CONTAINER SAMPAN_TEST_ADDRESSES SAMPAN_PAY_DEMO_SECRET   # compose reads these (proxy name, team wallet addresses, demo shop hook secret)
 DC="docker compose -f compose.yaml"
 URL="https://$SAMPAN_DOMAIN"
@@ -38,6 +40,15 @@ hold_previous() {  # $1 = image ID the replaced container ran: keep it by ID in 
 
 browser_check() {  # front page, two engines, against the public URL; a test is retried twice before it counts as failed (a loaded host times out, a broken page fails all three)
   (cd .. && E2E_BASE_URL="$URL" $BROWSER_CMD npx playwright test e2e/front.spec.ts e2e/how.spec.ts e2e/legal.spec.ts e2e/health.spec.ts e2e/a11y.spec.ts e2e/measured.spec.ts e2e/not-found.spec.ts e2e/pay-live.spec.ts e2e/finished.spec.ts --retries=2 --reporter=line)
+}
+
+roll_back() {  # $1 = reason: run the previous image again when one is held; the deploy itself has failed either way
+  if [ -r PREVIOUS_TAG ] && [ "$no_rollback" = 0 ]; then
+    echo "$1: rolling back"; "$SELF" --rollback || echo "the rollback failed too, see above"
+  else
+    echo "$1 and there is no previous image to return to"
+  fi
+  exit 1
 }
 
 mode=${1:-deploy}
@@ -80,8 +91,18 @@ getent ahosts "$MEDIA_DOMAIN" >/dev/null || echo "WARNING: $MEDIA_DOMAIN does no
 chmod 644 "$route"
 docker cp "$route" "$PROXY_CONTAINER:$PROXY_DYNAMIC_DIR/sampan.yaml"; rm -f "$route"
 
-for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' sampan)" = healthy ] && break; sleep 3; done
+health=missing; since=$SECONDS
+while :; do
+  health=$(docker inspect -f '{{.State.Health.Status}}' sampan 2>/dev/null) || health=missing
+  [ "$health" != healthy ] && [ $((SECONDS - since)) -lt "$HEALTHY_WITHIN" ] || break
+  sleep 2
+done
+echo "container sampan $health after $((SECONDS - since)) s"
 no_rollback=0; [ "$mode" = --rollback ] || hold_previous "$old_id" || no_rollback=1
+if [ "$health" != healthy ]; then
+  [ "$mode" = --rollback ] || roll_back "container not healthy within $HEALTHY_WITHIN s"
+  echo "WARNING: the previous image is not healthy after $HEALTHY_WITHIN s" >&2
+fi
 
 # Keep only the current and previous images of this project; the host disk is shared.
 docker images sampan --format '{{.Tag}}' | grep -vxF -e "$TAG" -e "$(cat PREVIOUS_TAG 2>/dev/null || echo -)" \
@@ -93,8 +114,5 @@ for _ in $(seq 9); do code=$(health_code); [ "$code" = 200 ] && break; sleep 10;
 echo "tag $TAG · public /healthz $code"
 [ "$code" = 200 ] || { echo "public health is not 200: check the certificate and route; undo with deploy/deploy.sh --rollback"; exit 1; }
 
-if [ "$mode" = deploy ] && ! browser_check; then
-  if [ -r PREVIOUS_TAG ] && [ "$no_rollback" = 0 ]; then echo "browser check failed: rolling back"; exec "$SELF" --rollback; fi
-  echo "browser check failed and there is no previous image to return to"; exit 1
-fi
+if [ "$mode" = deploy ] && ! browser_check; then roll_back "browser check failed"; fi
 [ "$no_rollback" = 0 ] || { echo "live, but no rollback image is held (warning above)"; exit 1; }

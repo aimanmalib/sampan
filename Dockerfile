@@ -18,5 +18,7 @@ COPY --from=build --chown=node:node /app/media ./media
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+# Sparse checks keep an idle container quiet; the short start interval keeps a deploy fast (ADR 0101).
+HEALTHCHECK --interval=120s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
 CMD ["node", "--disable-warning=ExperimentalWarning", "dist/server/main.js"]
